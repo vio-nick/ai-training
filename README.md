@@ -86,7 +86,7 @@ D:\anaconda3\python.exe -m unittest discover -s tests
 
 ## 前端评估工作台
 
-`frontend/` 提供六项步态参数录入、真实模型评分和贡献解释图。运行步骤见 [前端说明](frontend/README.md) 与 [API 说明](api/README.md)。当前以项目演示为范围，不包含设备接入、历史保存和报告导出。
+`frontend/` 提供六项步态参数录入、真实模型评分和贡献解释图，首页另有独立的文件分析入口。上传文件由后端解析并返回展示结果；当前支持 CSV / JSON 参数文件，接口见 [文件分析契约](docs/interfaces/file_analysis_v1.md)。运行步骤见 [前端说明](frontend/README.md) 与 [API 说明](api/README.md)。当前以项目演示为范围，不包含设备接入、历史保存和报告导出。
 
 ### 如何打开前端
 
@@ -103,4 +103,4 @@ D:\anaconda3\python.exe -m unittest discover -s tests
 
 前端通过 Vite 将 `/api` 请求转发到本机的 `8000` 端口，因此 API 服务和前端开发服务需要同时运行。首次启动只需执行一次 `npm ci`；之后进入 `frontend` 目录运行 `npm run dev` 即可。更多前端功能范围和生产构建说明见 [frontend/README.md](frontend/README.md)。
 
-部署到 Linux 服务器并通过 GitHub Actions 手动更新的步骤见 [部署说明](docs/deployment/github_actions_server.md)。
+GitHub Actions 会自动部署、初始化固定模型、申请和续期公网 IP 的 HTTPS 证书。部署验收成功后打开 `https://服务器公网IP` 即可使用原评估界面和文件上传，无需访问码或手工配置服务器文件，见 [部署说明](docs/deployment/github_actions_server.md)。

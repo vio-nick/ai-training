@@ -1,6 +1,9 @@
 name: 部署 GSTRIDE
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       initialize_model:
@@ -59,7 +62,7 @@ jobs:
       DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
       DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
       WEB_PORT: ${{ vars.WEB_PORT || '8080' }}
-      INITIALIZE_MODEL: ${{ inputs.initialize_model }}
+      INITIALIZE_MODEL: ${{ inputs.initialize_model || 'false' }}
     steps:
       - uses: actions/checkout@v7
       - name: 检查部署配置并准备 SSH

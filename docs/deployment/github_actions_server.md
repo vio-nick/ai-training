@@ -20,13 +20,13 @@
    主机公钥记录可先在可信网络中用 `ssh-keyscan -p 22 服务器IP` 取得，再与服务器本机显示的指纹核对。流水线不会自动信任未知主机。
 
 4. 如果 SSH 不是 22 端口，添加 repository variable `DEPLOY_PORT`；如果网页不是 8080 端口，添加 `WEB_PORT`。变量均为纯数字。
-5. 将 `.github/workflows/deploy.yml` 合并到默认分支 `main`。GitHub 的手动运行按钮要求工作流文件已存在于默认分支。此后每次把要发布的代码推送到 `main`，在 **Actions → 部署 GSTRIDE → Run workflow** 选择 `main` 并运行。流水线仅允许从 `main` 部署。
+5. 将 `.github/workflows/deploy.yml` 合并到默认分支 `main`。之后每次推送到 `main` 都会自动运行部署；也可在 **Actions → 部署 GSTRIDE → Run workflow** 选择 `main` 手动运行。流水线仅允许从 `main` 部署。
 
 ## 首次与后续部署
 
-首次运行时勾选 `initialize_model`。流水线会先运行前端构建与 API 测试，再上传当前提交的代码，构建两个镜像，生成固定模型，启动服务并检查 `/api/health`。成功后访问 `http://服务器IP:8080`。
+首次部署到尚无模型的服务器时，手动运行并勾选 `initialize_model`。流水线会先运行前端构建与 API 测试，再上传当前提交的代码，构建两个镜像，生成固定模型，启动服务并检查 `/api/health`。成功后访问 `http://服务器IP:8080`。自动触发不会初始化模型；服务器尚无模型时需先完成手动初始化。
 
-后续更新代码时，先提交并推送到 `main`，再运行同一个工作流，保持 `initialize_model` 不勾选。部署脚本会复用原模型、为新提交构建镜像、等待服务健康，并在新版本健康检查失败时尝试恢复上一个成功版本。提交 SHA 对应的部署包保存在 `~/gstride/releases/`，当前版本由 `~/gstride/current` 指向。
+后续更新代码时，提交并推送到 `main` 后会自动部署；手动运行时保持 `initialize_model` 不勾选。部署脚本会复用原模型、为新提交构建镜像、等待服务健康，并在新版本健康检查失败时尝试恢复上一个成功版本。提交 SHA 对应的部署包保存在 `~/gstride/releases/`，当前版本由 `~/gstride/current` 指向。
 
 服务器上可用以下命令检查运行状态：
 

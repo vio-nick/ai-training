@@ -1,27 +1,24 @@
 name: 部署 GSTRIDE
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      initialize_model:
-        description: 首次部署时生成固定模型发布包（已有模型时会拒绝覆盖）
-        type: boolean
-        required: true
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: gstride-production
+  group: gstride-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 jobs:
   verify:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -38,8 +35,11 @@ jobs:
       - name: 检查部署文件
         run: |
           bash -n deploy/remote_deploy.sh
+          sh -n deploy/renew_certificates.sh
+          sh -n frontend/40-watch-certificates.sh
           DEPLOY_SHA=0123456789abcdef0123456789abcdef01234567 \
             MODEL_RELEASE_DIR=/tmp/gstride-model \
+            TLS_DATA_DIR=/tmp/gstride-tls ACME_WEBROOT_DIR=/tmp/gstride-acme PUBLIC_IP=8.8.8.8 \
             docker compose -p gstride-check -f deploy/compose.yml config --quiet
       - uses: actions/setup-python@v7
         with:
@@ -49,8 +49,11 @@ jobs:
         run: |
           python -m pip install -e '.[api,dev]'
           python -m unittest discover -s tests -p test_api.py
+          python -m unittest discover -s tests -p test_upload_security.py
+          python -m unittest discover -s tests -p test_deployment.py
 
   deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: verify
     runs-on: ubuntu-latest
     environment: production
@@ -61,8 +64,7 @@ jobs:
       DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
       DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
-      WEB_PORT: ${{ vars.WEB_PORT || '8080' }}
-      INITIALIZE_MODEL: ${{ inputs.initialize_model || 'false' }}
+      LEGACY_WEB_PORT: ${{ vars.WEB_PORT || '80' }}
     steps:
       - uses: actions/checkout@v7
       - name: 检查部署配置并准备 SSH
@@ -76,7 +78,13 @@ jobs:
             fi
           done
           [[ "$DEPLOY_PORT" =~ ^[0-9]+$ ]] || { echo 'DEPLOY_PORT 必须是数字' >&2; exit 1; }
-          [[ "$WEB_PORT" =~ ^[0-9]+$ ]] || { echo 'WEB_PORT 必须是数字' >&2; exit 1; }
+          [[ "$LEGACY_WEB_PORT" =~ ^[0-9]+$ ]] || { echo 'WEB_PORT 必须是数字' >&2; exit 1; }
+          python - <<'PY'
+          import ipaddress, os
+          ip = ipaddress.ip_address(os.environ['DEPLOY_HOST'])
+          if ip.version != 4 or not ip.is_global:
+              raise SystemExit('当前自动 HTTPS 部署需要 DEPLOY_HOST 为公网 IPv4。')
+          PY
           install -m 700 -d "$HOME/.ssh"
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/id_ed25519"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
@@ -101,5 +109,7 @@ jobs:
             "$RUNNER_TEMP/gstride-${GITHUB_SHA}.tar.gz" \
             "$target:gstride/incoming/${GITHUB_SHA}.tar.gz"
           ssh -p "$DEPLOY_PORT" -o BatchMode=yes "$target" \
-            bash -s -- "$GITHUB_SHA" "$INITIALIZE_MODEL" "$WEB_PORT" \
+            bash -s -- "$GITHUB_SHA" "$DEPLOY_HOST" "$LEGACY_WEB_PORT" \
             < deploy/remote_deploy.sh
+          curl --fail --silent --show-error --retry 3 --retry-delay 5 \
+            --connect-timeout 10 --max-time 30 "https://$DEPLOY_HOST/api/health" > /dev/null

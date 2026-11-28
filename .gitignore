@@ -53,6 +53,7 @@ mlruns/
 .dvc/cache/
 
 # Secrets and local configuration
+deploy/runtime.env
 .env
 .env.*
 !.env.example

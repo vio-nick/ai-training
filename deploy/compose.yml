@@ -1,3 +1,9 @@
+x-bounded-logging: &bounded-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   api:
     image: gstride-api:${DEPLOY_SHA:?请设置 DEPLOY_SHA}
@@ -7,8 +13,20 @@ services:
       args:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     restart: unless-stopped
+    logging: *bounded-logging
     environment:
       MODEL_RELEASE_DIR: /app/model_release
+      UPLOAD_ACCESS_TOKEN: ${UPLOAD_ACCESS_TOKEN:-}
+      UPLOAD_AUTH_MODE: ${UPLOAD_AUTH_MODE:-public}
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 1.0
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
     volumes:
       - type: bind
         source: ${MODEL_RELEASE_DIR:?请设置 MODEL_RELEASE_DIR}
@@ -29,14 +47,46 @@ services:
       args:
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
     restart: unless-stopped
+    logging: *bounded-logging
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 32
     ports:
-      - "${WEB_PORT:-8080}:80"
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ${TLS_DATA_DIR:?请设置证书目录}:/etc/letsencrypt:ro
+      - ${ACME_WEBROOT_DIR:?请设置验证目录}:/var/www/acme:ro
     depends_on:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 10s
+
+  certbot:
+    image: certbot/certbot:v5.10.0
+    entrypoint: ["/bin/sh", "/opt/deploy/renew_certificates.sh"]
+    restart: unless-stopped
+    logging: *bounded-logging
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP:?请设置部署公网 IPv4}
+    volumes:
+      - ${TLS_DATA_DIR:?请设置证书目录}:/etc/letsencrypt
+      - ${ACME_WEBROOT_DIR:?请设置验证目录}:/var/www/acme
+      - .:/opt/deploy:ro
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 32
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "/opt/deploy/check_certificate.py"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s

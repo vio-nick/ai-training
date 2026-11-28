@@ -6,12 +6,23 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, HTTPException, Request
+from fastapi.security import HTTPBearer
 import pandas as pd
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
+from starlette.datastructures import UploadFile
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from api.file_analysis import (
+    MAX_FILE_BYTES,
+    FileAnalysisResult,
+)
+from api.schemas import PredictRequest
+from api.upload_security import UploadSecurityMiddleware, upload_auth_mode
+from api.upload_runner import run_analysis
+from api.upload_form import upload_form
 from fall_prediction.contracts import ContractValidationError
 from fall_prediction.release import load_model_release
 
@@ -40,29 +51,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="GSTRIDE 步态评估 API", version="0.2.0", lifespan=lifespan)
+app.add_middleware(UploadSecurityMiddleware)
 origins = [v.strip() for v in os.getenv("CORS_ORIGINS", "").split(",") if v.strip()]
 if origins:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Authorization"],
     )
-
-
-class PredictRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    participant_id: str | None = Field(
-        default=None, max_length=80, description="可选记录编号"
-    )
-    step_speed_m_s: float = Field(ge=0, description="步速 (m/s)")
-    cadence_strides_per_min: float = Field(
-        ge=0, description="步频 (strides/min，跨步/分钟，不是 steps/min)"
-    )
-    stride_length_m: float = Field(ge=0, description="跨步长 (m)")
-    double_support_pct: float = Field(ge=0, le=100, description="双支撑相（近似） (%)")
-    swing_to_stance_ratio: float = Field(ge=0, description="摆动/支撑相比值，无量纲")
-    stride_time_cv_pct: float = Field(ge=0, description="跨步时间变异系数 (%)")
 
 
 class FeatureContribution(BaseModel):
@@ -155,6 +152,70 @@ def predict(request: PredictRequest):
     return score([request])[0]
 
 
+@app.get("/files/config")
+def files_config():
+    mode = upload_auth_mode()
+    if mode not in {"public", "token"}:
+        raise HTTPException(503, "上传权限配置无效，请联系管理员。")
+    return JSONResponse(
+        {"requires_access_code": mode == "token"}, headers={"Cache-Control": "no-store"}
+    )
+
+
 @app.post("/predict/batch", response_model=list[Prediction])
 def predict_batch(requests: list[PredictRequest] = Body(min_length=1, max_length=100)):
     return score(requests)
+
+
+@app.post(
+    "/files/analyze",
+    response_model=FileAnalysisResult,
+    response_model_exclude_none=True,
+    dependencies=[
+        Depends(HTTPBearer(description="仅访问码模式需要", auto_error=False))
+    ],
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "additionalProperties": False,
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                    }
+                }
+            },
+        }
+    },
+)
+async def analyze_file(request: Request):
+    ensure_model()
+    try:
+        async with upload_form(request) as form:
+            if len(form.multi_items()) != 1 or not isinstance(
+                form.get("file"), UploadFile
+            ):
+                raise HTTPException(422, "每次只能通过 file 字段上传一个文件。")
+            file = form["file"]
+            content = await file.read(MAX_FILE_BYTES + 1)
+            if len(content) > MAX_FILE_BYTES:
+                raise HTTPException(413, "文件不能超过 10 MiB。")
+            if not content:
+                raise HTTPException(422, "文件为空，请选择有内容的文件。")
+            file_name = (
+                (file.filename or "未命名文件").replace("\\", "/").rsplit("/", 1)[-1]
+            )
+            if len(file_name) > 160 or any(
+                ord(c) < 32 or ord(c) == 127 for c in file_name
+            ):
+                raise HTTPException(422, "文件名过长或含有不允许的字符。")
+        # multipart 临时文件在启动分析之前已关闭，分析完成后不保留文件副本。
+        return await run_analysis(content, file_name, RELEASE_DIR)
+    except StarletteHTTPException as error:
+        if error.status_code == 400:
+            raise HTTPException(
+                422, "上传表单无效，每次只能上传一个文件，不支持额外字段。"
+            )
+        raise

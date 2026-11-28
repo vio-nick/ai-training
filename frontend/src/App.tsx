@@ -3,10 +3,12 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Activity,
+  ArrowLeft,
   ArrowRight,
   Check,
   LoaderCircle,
   RotateCcw,
+  Upload,
 } from "lucide-react";
 import {
   BarChart,
@@ -27,11 +29,13 @@ import {
   type Inputs,
   type Prediction,
 } from "@/lib/api";
+import { FileAnalysis } from "@/components/FileAnalysis";
 
 export default function App() {
-  const [started, setStarted] = useState(false);
+  const [page, setPage] = useState<"home" | "workbench" | "files">("home");
 
-  if (started) return <Workbench />;
+  if (page === "workbench") return <Workbench onHome={() => setPage("home")} />;
+  if (page === "files") return <FileAnalysis onHome={() => setPage("home")} />;
 
   return (
     <div className="home-page">
@@ -55,17 +59,32 @@ export default function App() {
           <p className="home-description">
             从步态参数出发，了解评估结果与特征解释。
           </p>
-          <Button size="lg" className="home-start" onClick={() => setStarted(true)}>
-            开始使用
-            <ArrowRight data-icon="inline-end" aria-hidden="true" />
-          </Button>
+          <div className="home-actions">
+            <Button
+              size="lg"
+              className="home-start"
+              onClick={() => setPage("workbench")}
+            >
+              开始使用
+              <ArrowRight data-icon="inline-end" aria-hidden="true" />
+            </Button>
+            <Button
+              size="lg"
+              variant="outline"
+              className="home-start"
+              onClick={() => setPage("files")}
+            >
+              <Upload data-icon="inline-start" aria-hidden="true" />
+              文件分析
+            </Button>
+          </div>
         </section>
       </main>
     </div>
   );
 }
 
-function Workbench() {
+function Workbench({ onHome }: { onHome: () => void }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => titleRef.current?.focus(), []);
   const {
@@ -111,7 +130,9 @@ function Workbench() {
   }
   function invalidSubmit() {
     setResult(null);
-    setError("评估失败：请检查六项步态参数，所有参数都必须填写有效数值并处于允许范围。");
+    setError(
+      "评估失败：请检查六项步态参数，所有参数都必须填写有效数值并处于允许范围。",
+    );
   }
   const data = result?.prediction.feature_contributions.map((c) => ({
     ...c,
@@ -125,11 +146,16 @@ function Workbench() {
           <Activity aria-hidden="true" />
           GSTRIDE
         </div>
-        <span>研究原型</span>
+        <Button variant="ghost" onClick={onHome}>
+          <ArrowLeft data-icon="inline-start" aria-hidden="true" />
+          返回首页
+        </Button>
       </header>
       <main>
         <section className="intro">
-          <h1 ref={titleRef} tabIndex={-1}>步态评估工作台</h1>
+          <h1 ref={titleRef} tabIndex={-1}>
+            步态评估工作台
+          </h1>
           <p>输入六项步态参数，查看既往跌倒识别评分与特征解释。</p>
         </section>
         <div className="workbench">
@@ -253,7 +279,11 @@ function Workbench() {
               此结果是基于六项步态参数的研究分数，仅用于研究与技术演示，不能预测未来跌倒，不能用于诊断、筛查或医疗决策。
             </p>
             <div aria-live="polite">
-              {error && <p className="result-error" role="alert">{error}</p>}
+              {error && (
+                <p className="result-error" role="alert">
+                  {error}
+                </p>
+              )}
               {busy && <p className="stale">正在计算本次评分，请稍候…</p>}
               {!result ? (
                 <div className="empty">

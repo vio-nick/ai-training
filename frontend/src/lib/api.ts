@@ -43,7 +43,10 @@ export const fields = [
     hint: "跨步时间标准差 ÷ 均值 × 100",
   },
 ] as const;
-const number = z.number({ error: "请输入有效数值" }).finite("请输入有限数值").min(0, "不能小于 0");
+const number = z
+  .number({ error: "请输入有效数值" })
+  .finite("请输入有限数值")
+  .min(0, "不能小于 0");
 export const inputSchema = z.object({
   participant_id: z.string().max(80, "编号最多 80 个字符"),
   step_speed_m_s: number,
@@ -62,7 +65,7 @@ const contribution = z.object({
   contribution_probability_percent: z.number(),
   direction: z.enum(["positive", "negative", "neutral"]),
 });
-const prediction = z.object({
+export const predictionSchema = z.object({
   participant_id: z.string().nullable().optional(),
   predicted_probability_percent: z.number(),
   risk_level: z.enum(["low", "medium", "high"]),
@@ -72,7 +75,7 @@ const prediction = z.object({
   feature_contribution_baseline_probability: z.number(),
   feature_contributions: z.array(contribution).length(6),
 });
-export type Prediction = z.infer<typeof prediction>;
+export type Prediction = z.infer<typeof predictionSchema>;
 export async function predict(
   input: Inputs,
   signal: AbortSignal,
@@ -101,7 +104,7 @@ export async function predict(
       typeof detail === "string" ? detail : "输入未通过校验，请检查各项参数。",
     );
   }
-  const parsed = prediction.safeParse(data);
+  const parsed = predictionSchema.safeParse(data);
   if (!parsed.success)
     throw new Error("评分结果格式不兼容，请确认后端已包含特征解释接口。");
   return parsed.data;

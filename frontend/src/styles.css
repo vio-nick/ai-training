@@ -101,6 +101,69 @@
   font-size: 14px;
   line-height: 1.8;
 }
+.file-format-help {
+  margin-top: 8px;
+}
+.imu-settings {
+  margin-top: 18px;
+}
+.imu-settings summary {
+  font-size: 13px;
+}
+.imu-unit-fields {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.imu-unit-fields label,
+.record-selector label {
+  font-size: 13px;
+}
+.imu-unit-fields select,
+.record-selector select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px;
+  border: 1px solid #d1dde6;
+  border-radius: 6px;
+  background: white;
+  color: #142b49;
+  font: inherit;
+}
+.imu-unit-fields select:focus-visible,
+.record-selector select:focus-visible {
+  outline: 2px solid #168e98;
+  outline-offset: 2px;
+}
+.record-selector {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0;
+}
+.prediction-result {
+  margin: 12px -24px 0;
+}
+.prediction-result .score-block {
+  padding-top: 16px;
+}
+.prediction-result .contribution {
+  border-top: 1px solid #e4ebf1;
+}
+.record-metadata {
+  margin-top: 16px;
+}
+.quality-message {
+  margin: 16px 0;
+  font-weight: 600;
+  color: #8a602c;
+}
+@media (max-width: 540px) {
+  .prediction-result {
+    margin-inline: -20px;
+  }
+}
 .upload-access {
   margin-top: 24px;
 }

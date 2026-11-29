@@ -3,8 +3,8 @@
 import asyncio
 import json
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from fastapi import HTTPException
 
@@ -12,13 +12,25 @@ PROCESS_TIMEOUT_SECONDS = 30
 ROOT = Path(__file__).resolve().parents[1]
 
 
-async def run_analysis(content: bytes, file_name: str, release_dir: Path):
+async def run_analysis(
+    content: bytes,
+    file_name: str,
+    release_dir: Path,
+    *,
+    acceleration_unit=None,
+    gyroscope_unit=None,
+):
     environment = dict(os.environ)
     environment.pop("UPLOAD_ACCESS_TOKEN", None)
     # 数值计算库不能在每个分析进程内再生成大量线程。
     environment.update(
         OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1"
     )
+    options = []
+    if acceleration_unit:
+        options.extend(["--acceleration-unit", acceleration_unit])
+    if gyroscope_unit:
+        options.extend(["--gyroscope-unit", gyroscope_unit])
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -26,6 +38,7 @@ async def run_analysis(content: bytes, file_name: str, release_dir: Path):
         f"--file-name={file_name}",
         "--release-dir",
         str(release_dir),
+        *options,
         cwd=ROOT,
         env=environment,
         stdin=asyncio.subprocess.PIPE,

@@ -1,15 +1,16 @@
 """HTTP integration against a temporary real trained model release."""
 
-import importlib
 import csv
+import importlib
 import io
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
+
 from fastapi.testclient import TestClient
 
 api = importlib.import_module("api.main")
@@ -139,8 +140,47 @@ class APITest(unittest.TestCase):
                 result["records"][0]["metrics"][0]["value"],
                 round(prediction["predicted_probability_percent"], 1),
             )
+            self.assertEqual(
+                result["records"][0]["prediction"]["feature_contributions"],
+                prediction["feature_contributions"],
+            )
         batch = self.upload(json.dumps([PAYLOAD, PAYLOAD]))
         self.assertEqual(len(batch.json()["records"]), 2)
+
+    def test_large_parameter_file_is_not_rejected_at_256_kib(self):
+        response = self.upload(b" " * (300 * 1024) + json.dumps(PAYLOAD).encode())
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("prediction", response.json()["records"][0])
+
+    def test_dual_log_without_units_returns_diagnostics_without_a_score(self):
+        from tests.test_imu_upload import dual_csv
+
+        response = self.upload(dual_csv(3601), "DUAL034.CSV")
+        self.assertEqual(response.status_code, 200, response.text)
+        records = response.json()["records"]
+        self.assertEqual(len(records), 2)
+        self.assertTrue(
+            all(record["quality_status"] == "needs_units" for record in records)
+        )
+        self.assertTrue(all("prediction" not in record for record in records))
+
+    def test_imu_unit_headers_reach_isolated_analysis(self):
+        from tests.test_imu_upload import dual_csv
+
+        response = self.client.post(
+            "/files/analyze",
+            files={"file": ("dual.csv", dual_csv())},
+            headers={
+                "Authorization": "Bearer test-upload-token-" + "a" * 32,
+                "X-IMU-Acceleration-Unit": "m/s2",
+                "X-IMU-Gyroscope-Unit": "rad/s",
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        records = response.json()["records"]
+        self.assertTrue(all(record["quality_status"] == "fail" for record in records))
+        for record in records:
+            self.assertIn({"label": "角速度单位", "value": "rad/s"}, record["metrics"])
 
     def test_file_rejects_invalid_data_before_scoring(self):
         cases = [

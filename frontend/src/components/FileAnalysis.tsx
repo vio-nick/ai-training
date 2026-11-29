@@ -10,11 +10,13 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PredictionResult } from "@/components/PredictionResult";
 import {
   analyzeFile,
   getUploadConfig,
   MAX_FILE_BYTES,
   type AnalysisResult,
+  type IMUSettings,
 } from "@/lib/file-analysis";
 
 export function FileAnalysis({ onHome }: { onHome: () => void }) {
@@ -27,6 +29,19 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
   const [accessToken, setAccessToken] = useState("");
   const [requiresCode, setRequiresCode] = useState<boolean | null>(null);
   const [configError, setConfigError] = useState("");
+  const [selectedRecord, setSelectedRecord] = useState(0);
+  const [settings, setSettings] = useState<IMUSettings>({
+    accelerationUnit: "",
+    gyroscopeUnit: "",
+  });
+  const record = result?.records[selectedRecord];
+
+  function changeSettings(next: IMUSettings) {
+    setSettings(next);
+    setResult(null);
+    setSelectedRecord(0);
+    setError("");
+  }
 
   useEffect(() => {
     titleRef.current?.focus();
@@ -55,6 +70,7 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
 
   function selectFile(next: File | null) {
     setResult(null);
+    setSelectedRecord(0);
     setError("");
     setFile(null);
     if (!next) return;
@@ -86,8 +102,11 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
     try {
       const token = requiresCode ? accessToken.trim() : undefined;
       setAccessToken("");
-      const response = await analyzeFile(file, request.signal, token);
-      if (!request.signal.aborted) setResult(response);
+      const response = await analyzeFile(file, request.signal, token, settings);
+      if (!request.signal.aborted) {
+        setSelectedRecord(0);
+        setResult(response);
+      }
     } catch (cause) {
       if (controller.current !== request) return;
       setError(
@@ -138,7 +157,11 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
               <h2 id="upload-title">上传文件</h2>
             </div>
             <p className="file-guidance" id="file-help">
-              每次上传一个文件，单个文件不超过 10 MiB。
+              每次上传一个文件，单个文件不超过 10 MiB（约 10.49 MB）。
+            </p>
+            <p className="hint file-format-help">
+              支持六参数 CSV / JSON，以及 t、ch、ax…gz 格式的双脚 IMU
+              CSV。原始数据按左右脚分别检查和评分，每次采集最长 10 分钟。
             </p>
             <form
               onSubmit={(event) => {
@@ -200,6 +223,46 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
                     </Button>
                   </div>
                 )}
+                <details className="imu-settings">
+                  <summary>原始 IMU 采集设置（六参数文件无需填写）</summary>
+                  <p className="hint">
+                    单位以文件头声明为准。未标注且不清楚时保留“未确认”，仍可上传查看采集信息，系统不会猜测评分。
+                  </p>
+                  <div className="imu-unit-fields">
+                    <label htmlFor="imu-acc-unit">加速度单位</label>
+                    <select
+                      id="imu-acc-unit"
+                      value={settings.accelerationUnit}
+                      onChange={(event) =>
+                        changeSettings({
+                          ...settings,
+                          accelerationUnit: event.target
+                            .value as IMUSettings["accelerationUnit"],
+                        })
+                      }
+                    >
+                      <option value="">按文件声明 / 未确认</option>
+                      <option value="m/s2">m/s²</option>
+                      <option value="g">g（重力加速度）</option>
+                    </select>
+                    <label htmlFor="imu-gyr-unit">角速度单位</label>
+                    <select
+                      id="imu-gyr-unit"
+                      value={settings.gyroscopeUnit}
+                      onChange={(event) =>
+                        changeSettings({
+                          ...settings,
+                          gyroscopeUnit: event.target
+                            .value as IMUSettings["gyroscopeUnit"],
+                        })
+                      }
+                    >
+                      <option value="">按文件声明 / 未确认</option>
+                      <option value="deg/s">°/s（度每秒）</option>
+                      <option value="rad/s">rad/s（弧度每秒）</option>
+                    </select>
+                  </div>
+                </details>
                 <div className="form-actions">
                   <Button
                     type="submit"
@@ -249,7 +312,7 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
               {result && (
                 <span className="completed">
                   <Check size={15} aria-hidden="true" />
-                  已完成
+                  已处理
                 </span>
               )}
             </div>
@@ -281,23 +344,79 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
                       {warning}
                     </p>
                   ))}
-                  {result.records.map((record, index) => (
-                    <article className="analysis-record" key={index}>
+                  {result.records.length > 1 && (
+                    <div className="record-selector">
+                      <label htmlFor="analysis-record-select">
+                        查看记录 / 通道
+                      </label>
+                      <select
+                        id="analysis-record-select"
+                        value={selectedRecord}
+                        onChange={(event) =>
+                          setSelectedRecord(Number(event.target.value))
+                        }
+                      >
+                        {result.records.map((item, index) => (
+                          <option key={index} value={index}>
+                            {item.title}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {record && (
+                    <article className="analysis-record">
                       <h3>{record.title}</h3>
                       <p className="hint">{record.summary}</p>
-                      <dl className="analysis-metrics">
-                        {record.metrics.map((metric, metricIndex) => (
-                          <div key={metricIndex}>
-                            <dt>{metric.label}</dt>
-                            <dd>
-                              {metric.value}
-                              {metric.unit ? ` ${metric.unit}` : ""}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
+                      {record.prediction ? (
+                        <>
+                          <PredictionResult
+                            prediction={record.prediction}
+                            recordLabel={
+                              record.prediction.participant_id || record.title
+                            }
+                            embedded
+                            showDisclaimer={false}
+                          />
+                          <details className="record-metadata">
+                            <summary>查看文件与采集信息</summary>
+                            <dl className="analysis-metrics">
+                              {record.metrics.map((metric, index) => (
+                                <div key={index}>
+                                  <dt>{metric.label}</dt>
+                                  <dd>
+                                    {metric.value}
+                                    {metric.unit ? ` ${metric.unit}` : ""}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </details>
+                        </>
+                      ) : (
+                        <>
+                          {record.quality_status && (
+                            <p className="quality-message" role="status">
+                              {record.quality_status === "needs_units"
+                                ? "待确认采集单位 · 尚未评分"
+                                : "采集质量未通过 · 尚未评分"}
+                            </p>
+                          )}
+                          <dl className="analysis-metrics">
+                            {record.metrics.map((metric, metricIndex) => (
+                              <div key={metricIndex}>
+                                <dt>{metric.label}</dt>
+                                <dd>
+                                  {metric.value}
+                                  {metric.unit ? ` ${metric.unit}` : ""}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </>
+                      )}
                     </article>
-                  ))}
+                  )}
                 </>
               )}
             </div>

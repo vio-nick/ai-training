@@ -245,7 +245,7 @@ class UploadSecurityTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_parameter_parser_limit_and_unknown_formats(self):
         for content, name, status in [
-            (b"x" * (256 * 1024 + 1), "a.json", 413),
+            (b"x" * (10 * 1024 * 1024 + 1), "a.json", 413),
             (b"{}", "a.exe", 415),
         ]:
             with self.assertRaises(HTTPException) as caught:

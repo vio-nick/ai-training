@@ -1,28 +1,28 @@
 """HTTP adapter for a fixed GSTRIDE model release (origin/memberB API integrated)."""
 
-from contextlib import asynccontextmanager
 import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Body, Depends, FastAPI, HTTPException, Request
-from fastapi.security import HTTPBearer
 import pandas as pd
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from fastapi.security import HTTPBearer
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
 from api.file_analysis import (
     MAX_FILE_BYTES,
     FileAnalysisResult,
 )
-from api.schemas import PredictRequest
-from api.upload_security import UploadSecurityMiddleware, upload_auth_mode
-from api.upload_runner import run_analysis
+from api.schemas import Prediction, PredictRequest
 from api.upload_form import upload_form
+from api.upload_runner import run_analysis
+from api.upload_security import UploadSecurityMiddleware, upload_auth_mode
 from fall_prediction.contracts import ContractValidationError
 from fall_prediction.release import load_model_release
 
@@ -58,35 +58,13 @@ if origins:
         CORSMiddleware,
         allow_origins=origins,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", "Authorization"],
+        allow_headers=[
+            "Content-Type",
+            "Authorization",
+            "X-IMU-Acceleration-Unit",
+            "X-IMU-Gyroscope-Unit",
+        ],
     )
-
-
-class FeatureContribution(BaseModel):
-    feature: str
-    display_name: str
-    unit: str
-    value: float | None
-    contribution_probability: float
-    contribution_probability_percent: float
-    direction: Literal["positive", "negative", "neutral"]
-    direction_display: str
-
-
-class Prediction(BaseModel):
-    participant_id: str | None = None
-    predicted_probability: float = Field(ge=0, le=1)
-    predicted_probability_percent: float = Field(ge=0, le=100)
-    risk_level: Literal["low", "medium", "high"]
-    risk_level_display: str
-    predicted_label: int
-    decision_threshold: float
-    data_version: str
-    model_name: str
-    feature_contributions: list[FeatureContribution]
-    feature_contribution_method: str
-    feature_contribution_baseline_probability: float
-    feature_contribution_reconstructed_probability: float
 
 
 @app.exception_handler(RequestValidationError)
@@ -190,7 +168,15 @@ def predict_batch(requests: list[PredictRequest] = Body(min_length=1, max_length
         }
     },
 )
-async def analyze_file(request: Request):
+async def analyze_file(
+    request: Request,
+    acceleration_unit: Literal["m/s2", "g"] | None = Header(
+        default=None, alias="X-IMU-Acceleration-Unit"
+    ),
+    gyroscope_unit: Literal["deg/s", "rad/s"] | None = Header(
+        default=None, alias="X-IMU-Gyroscope-Unit"
+    ),
+):
     ensure_model()
     try:
         async with upload_form(request) as form:
@@ -212,7 +198,13 @@ async def analyze_file(request: Request):
             ):
                 raise HTTPException(422, "文件名过长或含有不允许的字符。")
         # multipart 临时文件在启动分析之前已关闭，分析完成后不保留文件副本。
-        return await run_analysis(content, file_name, RELEASE_DIR)
+        return await run_analysis(
+            content,
+            file_name,
+            RELEASE_DIR,
+            acceleration_unit=acceleration_unit,
+            gyroscope_unit=gyroscope_unit,
+        )
     except StarletteHTTPException as error:
         if error.status_code == 400:
             raise HTTPException(

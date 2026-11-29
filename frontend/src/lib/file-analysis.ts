@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { predictionSchema } from "@/lib/api";
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -18,6 +19,8 @@ const analysisSchema = z.object({
         title: z.string(),
         summary: z.string(),
         metrics: z.array(metric),
+        prediction: predictionSchema.optional(),
+        quality_status: z.enum(["pass", "fail", "needs_units"]).optional(),
       }),
     )
     .min(1),
@@ -25,6 +28,10 @@ const analysisSchema = z.object({
 });
 
 export type AnalysisResult = z.infer<typeof analysisSchema>;
+export type IMUSettings = {
+  accelerationUnit: "" | "m/s2" | "g";
+  gyroscopeUnit: "" | "deg/s" | "rad/s";
+};
 
 export async function getUploadConfig(
   signal: AbortSignal,
@@ -45,6 +52,7 @@ export async function analyzeFile(
   file: File,
   signal: AbortSignal,
   accessToken?: string,
+  settings?: IMUSettings,
 ): Promise<AnalysisResult> {
   const body = new FormData();
   body.append("file", file);
@@ -52,9 +60,15 @@ export async function analyzeFile(
   try {
     response = await fetch("/api/files/analyze", {
       method: "POST",
-      headers: accessToken
-        ? { Authorization: `Bearer ${accessToken}` }
-        : undefined,
+      headers: {
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...(settings?.accelerationUnit
+          ? { "X-IMU-Acceleration-Unit": settings.accelerationUnit }
+          : {}),
+        ...(settings?.gyroscopeUnit
+          ? { "X-IMU-Gyroscope-Unit": settings.gyroscopeUnit }
+          : {}),
+      },
       body,
       signal,
     });

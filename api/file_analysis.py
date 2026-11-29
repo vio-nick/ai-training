@@ -9,9 +9,10 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+from api.schemas import Prediction
+
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_RECORDS = 100
-MAX_PARAMETER_BYTES = 256 * 1024
 
 
 class AnalysisMetric(BaseModel):
@@ -24,6 +25,8 @@ class AnalysisRecord(BaseModel):
     title: str
     summary: str
     metrics: list[AnalysisMetric]
+    prediction: Prediction | None = None
+    quality_status: Literal["pass", "fail", "needs_units"] | None = None
 
 
 class FileAnalysisResult(BaseModel):
@@ -41,10 +44,8 @@ def parse_records(content: bytes, file_name: str) -> list[dict]:
         raise HTTPException(
             415, "当前支持 CSV / JSON 步态参数文件，暂不支持此文件类型。"
         )
-    if len(content) > MAX_PARAMETER_BYTES:
-        raise HTTPException(
-            413, "当前参数文件不能超过 256 KiB；请减少记录或移除无关内容。"
-        )
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(413, "文件不能超过 10 MiB。")
     try:
         text = content.decode("utf-8-sig")
         if suffix == ".json":
@@ -98,6 +99,7 @@ def present_predictions(file_name: str, predictions: list[dict]) -> FileAnalysis
                 title=prediction.get("participant_id") or f"记录 {index}",
                 summary="已使用固定 GSTRIDE 模型完成评分。",
                 metrics=metrics,
+                prediction=Prediction.model_validate(prediction),
             )
         )
     return FileAnalysisResult(

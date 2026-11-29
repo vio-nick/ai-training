@@ -163,6 +163,10 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
               支持六参数 CSV / JSON，以及 t、ch、ax…gz 格式的双脚 IMU
               CSV。原始数据按左右脚分别检查和评分，每次采集最长 10 分钟。
             </p>
+            <p className="hint file-format-help">
+              原始 IMU 单位假设：未声明时，加速度默认按 m/s²、角速度默认按 °/s
+              处理，上传后直接分析；文件头声明单位时优先读取。
+            </p>
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -226,7 +230,8 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
                 <details className="imu-settings">
                   <summary>原始 IMU 采集设置（六参数文件无需填写）</summary>
                   <p className="hint">
-                    单位以文件头声明为准。未标注且不清楚时保留“未确认”，仍可上传查看采集信息，系统不会猜测评分。
+                    通常无需修改。自动读取文件头单位，未声明时使用 m/s² 和
+                    °/s；设备使用其他单位时可在这里指定。
                   </p>
                   <div className="imu-unit-fields">
                     <label htmlFor="imu-acc-unit">加速度单位</label>
@@ -241,7 +246,7 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
                         })
                       }
                     >
-                      <option value="">按文件声明 / 未确认</option>
+                      <option value="">自动（文件声明优先，默认 m/s²）</option>
                       <option value="m/s2">m/s²</option>
                       <option value="g">g（重力加速度）</option>
                     </select>
@@ -257,7 +262,7 @@ export function FileAnalysis({ onHome }: { onHome: () => void }) {
                         })
                       }
                     >
-                      <option value="">按文件声明 / 未确认</option>
+                      <option value="">自动（文件声明优先，默认 °/s）</option>
                       <option value="deg/s">°/s（度每秒）</option>
                       <option value="rad/s">rad/s（弧度每秒）</option>
                     </select>

@@ -68,16 +68,34 @@ class IMUUploadTest(unittest.TestCase):
             parse_records(content + b" ", "a.json")
         self.assertEqual(caught.exception.status_code, 413)
 
-    def test_large_dual_csv_is_identified_and_unknown_units_never_score(self):
-        content = dual_csv(3601)
+    def test_large_dual_csv_uses_defaults_but_still_rejects_static_capture(self):
+        content = (
+            dual_csv(3601)
+            .replace(b",1,0,0,0,0,0", b",0,0,0,0,0,0")
+            .replace(b",100,0,0,0,0,0", b",0,0,0,0,0,0")
+        )
         self.assertGreater(len(content), 256 * 1024)
         self.assertTrue(is_dual_log(content, "DUAL034.CSV"))
         model = Mock()
         output = analyze_dual_log(content, "DUAL034.CSV", model, {})
         self.assertEqual(len(output["records"]), 2)
         for record in output["records"]:
-            self.assertEqual(record["quality_status"], "needs_units")
+            self.assertEqual(record["quality_status"], "fail")
             self.assertNotIn("prediction", record)
+            self.assertIn({"label": "加速度单位", "value": "m/s2"}, record["metrics"])
+            self.assertIn({"label": "角速度单位", "value": "deg/s"}, record["metrics"])
+        self.assertTrue(any("单位假设" in warning for warning in output["warnings"]))
+        model.predict_frame.assert_not_called()
+
+    def test_file_unit_declarations_override_defaults(self):
+        model = Mock()
+        result = analyze_dual_log(
+            dual_csv(units="acc_unit=g gyro_unit=rad/s"), "a.csv", model, {}
+        )
+        for record in result["records"]:
+            self.assertIn({"label": "加速度单位", "value": "g"}, record["metrics"])
+            self.assertIn({"label": "角速度单位", "value": "rad/s"}, record["metrics"])
+        self.assertFalse(any("单位假设" in warning for warning in result["warnings"]))
         model.predict_frame.assert_not_called()
 
     def test_channel_timestamp_and_nonfinite_validation(self):
@@ -129,7 +147,7 @@ class IMUUploadTest(unittest.TestCase):
             )
         model.predict_frame.assert_not_called()
 
-    def test_explicit_units_are_converted_and_each_foot_scored_independently(self):
+    def test_default_and_declared_units_convert_and_score_each_foot(self):
         imus = []
         adapter = SimpleNamespace(
             CalibratedIMU=lambda **kwargs: SimpleNamespace(**kwargs),
@@ -199,6 +217,20 @@ class IMUUploadTest(unittest.TestCase):
         )
         self.assertIn(
             {"label": "有效周期数", "value": 4.0}, result["records"][0]["metrics"]
+        )
+        self.assertFalse(any("单位假设" in warning for warning in result["warnings"]))
+        model.reset_mock()
+        imus.clear()
+        with patch("api.imu_analysis._algorithm", return_value=adapter):
+            default_result = analyze_dual_log(
+                dual_csv(), "a.csv", model, {"data_version": "gstride_fall_v1"}
+            )
+        self.assertEqual(default_result["records"], result["records"])
+        self.assertEqual(model.predict_frame.call_count, 2)
+        np.testing.assert_allclose(imus[0].gyr[:1500, 0], np.pi / 180)
+        self.assertIn(
+            "单位假设：加速度按 m/s²，角速度按 °/s处理；默认单位尚未由设备程序确认。",
+            default_result["warnings"],
         )
 
     def test_real_algorithm_static_record_returns_quality_failure(self):

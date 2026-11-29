@@ -1,4 +1,4 @@
-"""双脚 IMU CSV 接入；单位明确且周期质量通过后才调用固定模型。"""
+"""双脚 IMU CSV 接入；使用声明或默认单位，通过周期质量检查后评分。"""
 
 import csv
 import io
@@ -154,6 +154,13 @@ def analyze_dual_log(
     gyr_unit = resolve_unit(
         log.comments, "gyro_unit", gyroscope_unit, {"deg/s", "rad/s"}
     )
+    assumptions = []
+    if acc_unit is None:
+        acc_unit = "m/s2"
+        assumptions.append("加速度按 m/s²")
+    if gyr_unit is None:
+        gyr_unit = "deg/s"
+        assumptions.append("角速度按 °/s")
     records = []
     for channel, values in log.channels.items():
         seconds = (values[:, 0] - values[0, 0]) / 1000
@@ -173,18 +180,13 @@ def analyze_dual_log(
                 value=round(float(gaps.max()) * 1000, 3),
                 unit="ms",
             ),
-            AnalysisMetric(label="加速度单位", value=acc_unit or "未声明"),
-            AnalysisMetric(label="角速度单位", value=gyr_unit or "未声明"),
+            AnalysisMetric(label="加速度单位", value=acc_unit),
+            AnalysisMetric(label="角速度单位", value=gyr_unit),
             AnalysisMetric(label="设备状态备注行", value=log.embedded_comment_count),
         ]
         record = AnalysisRecord(
             title=f"{CHANNELS[channel]} · {channel}", summary="", metrics=metrics
         )
-        if not acc_unit or not gyr_unit:
-            record.quality_status = "needs_units"
-            record.summary = "文件已读取，尚未评分：采集单位未确认。请向设备提供方确认，或上传含 acc_unit 和 gyro_unit 声明的 CSV。"
-            records.append(record)
-            continue
         record.quality_status = "fail"
         if "clock=shared millis()" not in log.comments or not all(
             axis in log.comments for axis in ("Y前", "Z上", "X外侧")
@@ -290,9 +292,12 @@ def analyze_dual_log(
         "结果仅用于研究与技术演示，不能预测未来跌倒，不能用于诊断、筛查或医疗决策。",
         "左右脚分别处理和评分，不合成为一个总分；设备标定及与训练数据的特征等效性尚未验证。",
     ]
-    if not acc_unit or not gyr_unit:
-        warnings.append(
-            "文件未标注完整单位，系统不会根据数值大小猜测。可先查看采集信息，确认设备单位后在采集设置中选择并重新分析。"
+    if assumptions:
+        warnings.insert(
+            0,
+            "单位假设："
+            + "，".join(assumptions)
+            + "处理；默认单位尚未由设备程序确认。",
         )
     return FileAnalysisResult(
         file_name=file_name,

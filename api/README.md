@@ -38,7 +38,7 @@ $env:UPLOAD_AUTH_MODE = 'token'
 - `POST /predict`：单条评分。
 - `POST /predict/batch`：1–100 条记录的 JSON 数组。
 - `GET /files/config`：返回是否需要上传访问码，正式部署返回 false。
-- `POST /files/analyze`：公开模式直接上传，token 模式携带 Bearer 上传访问码，通过 multipart 的 `file` 字段上传文件，返回通用展示结构，详见 [文件分析接口](../docs/interfaces/file_analysis_v1.md)。入口与解析均限制 10 MiB；支持六参数 CSV / JSON 的 1–100 条记录，以及双脚原始 IMU CSV。单位未确认或周期质量失败时返回采集信息，不返回评分。两种模式均执行接收总量、接收时间、频率、并发和分析子进程超时限制。
+- `POST /files/analyze`：公开模式直接上传，token 模式携带 Bearer 上传访问码，通过 multipart 的 `file` 字段上传文件，返回通用展示结构，详见 [文件分析接口](../docs/interfaces/file_analysis_v1.md)。入口与解析均限制 10 MiB；支持六参数 CSV / JSON 的 1–100 条记录，以及双脚原始 IMU CSV。原始 IMU 未声明单位时默认按 m/s² 和 °/s 计算，在结果警示中注明假设；文件声明优先，周期质量失败时仍不返回评分。两种模式均执行接收总量、接收时间、频率、并发和分析子进程超时限制。
 - `GET /docs`：完整 OpenAPI 请求与响应结构。
 
 ```json

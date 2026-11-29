@@ -152,7 +152,7 @@ class APITest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn("prediction", response.json()["records"][0])
 
-    def test_dual_log_without_units_returns_diagnostics_without_a_score(self):
+    def test_dual_log_without_units_uses_default_units_and_discloses_assumption(self):
         from tests.test_imu_upload import dual_csv
 
         response = self.upload(dual_csv(3601), "DUAL034.CSV")
@@ -160,9 +160,14 @@ class APITest(unittest.TestCase):
         records = response.json()["records"]
         self.assertEqual(len(records), 2)
         self.assertTrue(
-            all(record["quality_status"] == "needs_units" for record in records)
+            all(record["quality_status"] in {"pass", "fail"} for record in records)
         )
-        self.assertTrue(all("prediction" not in record for record in records))
+        self.assertTrue(
+            any("单位假设" in warning for warning in response.json()["warnings"])
+        )
+        for record in records:
+            self.assertIn({"label": "加速度单位", "value": "m/s2"}, record["metrics"])
+            self.assertIn({"label": "角速度单位", "value": "deg/s"}, record["metrics"])
 
     def test_imu_unit_headers_reach_isolated_analysis(self):
         from tests.test_imu_upload import dual_csv
